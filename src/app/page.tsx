@@ -19,6 +19,7 @@ export default function Home() {
     enMora: 0,
     enRevision: 0,
     completadas: 0,
+    libradas: 0,
     totalRecaudado: 0,
     porcentajeRecaudado: 0,
   });

@@ -26,6 +26,7 @@ import {
   Layers,
   CheckSquare,
   Square,
+  Award,
 } from 'lucide-react';
 
 interface TicketModalProps {
@@ -73,7 +74,9 @@ export const TicketModal: React.FC<TicketModalProps> = ({
   }, [ticket, allTickets]);
 
   const payableOwnerTickets = useMemo(() => {
-    return ownerTickets.filter((t) => (t.cuotasPagadas || 0) < 12 && t.estado !== 'En revisión');
+    return ownerTickets.filter(
+      (t) => (t.cuotasPagadas || 0) < 12 && t.estado !== 'En revisión' && t.estado !== 'Librada'
+    );
   }, [ownerTickets]);
 
   useEffect(() => {
@@ -206,6 +209,12 @@ export const TicketModal: React.FC<TicketModalProps> = ({
               <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3.5 py-1 text-xs font-bold text-amber-900 border border-amber-300">
                 <Trophy className="h-3.5 w-3.5 text-amber-600" />
                 Boleta saldada (12/12 meses · $1.200.000 COP)
+              </span>
+            )}
+            {estado === 'Librada' && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3.5 py-1 text-xs font-bold text-indigo-900 border border-indigo-200">
+                <Award className="h-3.5 w-3.5 text-indigo-600" />
+                Boleta librada · Exonerada de pago
               </span>
             )}
           </div>
@@ -387,17 +396,29 @@ export const TicketModal: React.FC<TicketModalProps> = ({
                 <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-4 space-y-2">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-slate-700">
-                      Progreso anual ({cuotasPagadas} de 12 cuotas)
+                      {estado === 'Librada'
+                        ? 'Boleta exonerada de pago (12 meses activos)'
+                        : `Progreso anual (${cuotasPagadas} de 12 cuotas)`}
                     </span>
-                    <span className="font-mono font-bold text-emerald-700">
-                      ${(ticket.totalAbonado ?? cuotasPagadas * 100000).toLocaleString('es-CO')} / $1.200.000 COP
+                    <span
+                      className={`font-mono font-bold ${
+                        estado === 'Librada' ? 'text-indigo-700' : 'text-emerald-700'
+                      }`}
+                    >
+                      {estado === 'Librada'
+                        ? 'Librada · Paz y salvo'
+                        : `$${(ticket.totalAbonado ?? cuotasPagadas * 100000).toLocaleString('es-CO')} / $1.200.000 COP`}
                     </span>
                   </div>
 
                   <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
                     <div
-                      className="h-full bg-emerald-600 transition-all duration-300"
-                      style={{ width: `${Math.round((cuotasPagadas / 12) * 100)}%` }}
+                      className={`h-full transition-all duration-300 ${
+                        estado === 'Librada' ? 'bg-indigo-600' : 'bg-emerald-600'
+                      }`}
+                      style={{
+                        width: estado === 'Librada' ? '100%' : `${Math.round((cuotasPagadas / 12) * 100)}%`,
+                      }}
                     />
                   </div>
                 </div>
@@ -416,9 +437,11 @@ export const TicketModal: React.FC<TicketModalProps> = ({
                         className={`rounded-xl p-2.5 text-center border text-xs flex flex-col justify-between min-h-[56px] ${
                           cuota.estado === 'Pagado'
                             ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                            : cuota.estado === 'Exonerada'
+                            ? 'bg-indigo-50 border-indigo-200 text-indigo-900'
                             : cuota.estado === 'En revisión'
                             ? 'bg-blue-50 border-blue-300 text-[#124ec7]'
-                            : cuota.mes === siguienteMes
+                            : cuota.mes === siguienteMes && estado !== 'Librada'
                             ? 'bg-white border-2 border-[#124ec7] text-slate-900 shadow-2xs'
                             : 'bg-slate-50 border-slate-200 text-slate-400'
                         }`}
@@ -427,9 +450,11 @@ export const TicketModal: React.FC<TicketModalProps> = ({
                         <span className="text-[10px] font-bold">
                           {cuota.estado === 'Pagado'
                             ? '✓ Pagado'
+                            : cuota.estado === 'Exonerada'
+                            ? '✓ Exonerada'
                             : cuota.estado === 'En revisión'
                             ? 'En revisión'
-                            : cuota.mes === siguienteMes
+                            : cuota.mes === siguienteMes && estado !== 'Librada'
                             ? 'Siguiente'
                             : 'Pendiente'}
                         </span>
@@ -492,7 +517,10 @@ export const TicketModal: React.FC<TicketModalProps> = ({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-52 overflow-y-auto pr-1">
                       {ownerTickets.map((ot) => {
-                        const isPayable = (ot.cuotasPagadas || 0) < 12 && ot.estado !== 'En revisión';
+                        const isPayable =
+                          (ot.cuotasPagadas || 0) < 12 &&
+                          ot.estado !== 'En revisión' &&
+                          ot.estado !== 'Librada';
                         const isChecked = selectedNums.includes(ot.numero) && isPayable;
                         const nextMesNum = (ot.cuotasPagadas || 0) < 12 ? (ot.cuotasPagadas || 0) + 1 : 12;
                         const nextMesName = MESES_NOMBRES[nextMesNum - 1] || `Mes ${nextMesNum}`;
@@ -505,7 +533,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({
                             onClick={() => toggleSelectTicket(ot.numero)}
                             className={`flex items-center justify-between p-2.5 rounded-xl border text-left transition-colors ${
                               !isPayable
-                                ? 'bg-slate-100 border-slate-200 opacity-60 cursor-not-allowed'
+                                ? 'bg-slate-100 border-slate-200 opacity-75 cursor-not-allowed'
                                 : isChecked
                                 ? 'bg-white border-2 border-emerald-600 text-slate-900 shadow-2xs cursor-pointer'
                                 : 'bg-white/70 border-slate-200 text-slate-600 hover:border-slate-300 cursor-pointer'
@@ -518,6 +546,8 @@ export const TicketModal: React.FC<TicketModalProps> = ({
                                 ) : (
                                   <Square className="h-4 w-4 text-slate-400 shrink-0" />
                                 )
+                              ) : ot.estado === 'Librada' ? (
+                                <Award className="h-4 w-4 text-indigo-600 shrink-0" />
                               ) : (
                                 <Clock className="h-4 w-4 text-[#124ec7] shrink-0" />
                               )}
@@ -533,7 +563,9 @@ export const TicketModal: React.FC<TicketModalProps> = ({
                                   )}
                                 </div>
                                 <span className="text-[10px] text-slate-500 block truncate">
-                                  {ot.estado === 'En revisión'
+                                  {ot.estado === 'Librada'
+                                    ? 'Boleta librada (Exonerada)'
+                                    : ot.estado === 'En revisión'
                                     ? 'En revisión'
                                     : (ot.cuotasPagadas || 0) >= 12
                                     ? '12/12 Completada'
@@ -544,7 +576,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({
 
                             <div className="text-right shrink-0 ml-2">
                               <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 block">
-                                {ot.cuotasPagadas || 0}/12
+                                {ot.estado === 'Librada' ? 'Libre' : `${ot.cuotasPagadas || 0}/12`}
                               </span>
                               <span className="text-[10px] text-slate-500">
                                 {isPayable ? (isChecked ? '$100.000' : 'Pendiente') : ot.estado}
@@ -604,6 +636,14 @@ export const TicketModal: React.FC<TicketModalProps> = ({
                       </span>
                       <ArrowRight className="h-4 w-4 shrink-0" />
                     </button>
+                  </div>
+                ) : estado === 'Librada' ? (
+                  <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-4 text-center space-y-1">
+                    <Award className="h-7 w-7 text-indigo-600 mx-auto mb-0.5" />
+                    <p className="text-sm font-bold text-slate-900">¡Boleta Librada Oficialmente!</p>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Esta boleta está exonerada del pago de cuotas mensuales y participa activamente en todos los sorteos del Plan de Premios 2027.
+                    </p>
                   </div>
                 ) : cuotasPagadas < 12 ? (
                   <div className="rounded-xl bg-blue-50 border border-blue-200 p-4 text-center">

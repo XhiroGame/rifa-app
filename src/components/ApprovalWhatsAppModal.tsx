@@ -16,6 +16,7 @@ import {
 import { Ticket } from '@/types/ticket';
 import {
   buildApprovalWhatsAppMessage,
+  buildLibradaWhatsAppMessage,
   getWhatsAppUrl,
 } from '@/lib/whatsappMessages';
 
@@ -42,14 +43,22 @@ export const ApprovalWhatsAppModal: React.FC<ApprovalWhatsAppModalProps> = ({
   const pin = ticket.claveSeguridad || 'N/A';
   const rawContact = ticket.telefono || '';
   const whatsappNumber = /\d{10}/.test(rawContact.replace(/\D/g, '')) ? rawContact.replace(/\D/g, '') : '';
-  const messageText = buildApprovalWhatsAppMessage({
-    nombre: ticket.nombre,
-    numero: ticket.numero,
-    mes,
-    nombreMes,
-    cuotasPagadas: ticket.cuotasPagadas || mes,
-    claveSeguridad: pin,
-  });
+  const isLibrada = ticket.estado === 'Librada';
+  const messageText = isLibrada
+    ? buildLibradaWhatsAppMessage({
+        nombre: ticket.nombre,
+        numero: ticket.numero,
+        claveSeguridad: pin,
+        motivo: ticket.notas || 'Boleta librada — Exonerada de pago',
+      })
+    : buildApprovalWhatsAppMessage({
+        nombre: ticket.nombre,
+        numero: ticket.numero,
+        mes,
+        nombreMes,
+        cuotasPagadas: ticket.cuotasPagadas || mes,
+        claveSeguridad: pin,
+      });
 
   const waUrl = getWhatsAppUrl(whatsappNumber, messageText);
 
@@ -115,10 +124,12 @@ export const ApprovalWhatsAppModal: React.FC<ApprovalWhatsAppModalProps> = ({
             <div className="flex justify-between items-center">
               <span className="flex items-center gap-1.5 text-slate-500">
                 <Calendar className="h-3.5 w-3.5" />
-                <span>Cuota</span>
+                <span>{isLibrada ? 'Estado' : 'Cuota'}</span>
               </span>
               <span className="font-semibold text-slate-900">
-                Mes {mes} ({nombreMes}) · $100.000 COP
+                {isLibrada
+                  ? 'Boleta Librada · Exonerada de pago'
+                  : `Mes ${mes} (${nombreMes}) · $100.000 COP`}
               </span>
             </div>
           </div>

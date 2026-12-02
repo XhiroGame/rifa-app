@@ -70,6 +70,45 @@ Hola *${nombre}*, te confirmamos que tu pago ha sido verificado y aprobado ofici
 ¡Muchas gracias por tu puntualidad y te deseamos la mejor de las suertes! 🍀`;
 }
 
+export function buildLibradaWhatsAppMessage(params: {
+  nombre?: string;
+  numero: string;
+  claveSeguridad?: string;
+  motivo?: string;
+  raffleTitle?: string;
+  prize?: string;
+}): string {
+  const {
+    nombre = 'Apreciado(a) Participante',
+    numero,
+    claveSeguridad = 'N/A',
+    motivo = 'Exoneración oficial de cuotas',
+    raffleTitle = 'Rifas e Inversiones La Calidosa',
+    prize = 'Plan de Premios 2027 por $800.000.000 COP (Premio Mayor: $200.000.000 COP)',
+  } = params;
+
+  return `✨ *¡BOLETA LIBRADA OFICIALMENTE!* ✨
+*${raffleTitle}*
+
+Hola *${nombre}*, te confirmamos que tu boleta ha quedado registrada como *BOLETA LIBRADA (Exonerada de pago)* en nuestro sistema oficial.
+
+━━━━━━━━━━━━━━━━━━━━
+🎟️ *Boleta:* #${numero}
+✅ *Estado:* Librada — Activa todo el año
+📋 *Detalle:* ${motivo}
+━━━━━━━━━━━━━━━━━━━━
+
+🔐 *TU CÓDIGO ÚNICO (PIN DE CONSULTA):*
+👉 *${claveSeguridad}* 👈
+
+_Con este PIN puedes consultar tu boleta en cualquier momento desde nuestro tablero oficial._
+
+🏆 *Participas en:* ${prize}
+📅 *Sorteos:* Diarios Lun-Vie ($1M), 1er Sábado de cada mes ($10M con Boyacá) y Sorteo Mayor el 28 de Octubre de 2027 (Lotería de Bogotá - 3 últimas cifras)
+
+¡Felicitaciones y la mejor de las suertes! 🍀`;
+}
+
 export function buildOverdueWhatsAppMessage(params: {
   nombre?: string;
   numero: string;

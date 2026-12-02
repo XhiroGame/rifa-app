@@ -5,6 +5,7 @@ import {
   checkDemoDuplicateReference,
   payCuotaDemo,
   setDemoCuotaAction,
+  setDemoTicketStatusAction,
   validateDemoTicketPin,
   calculateStats,
   MESES_NOMBRES,
@@ -12,6 +13,7 @@ import {
   MES_ACTUAL_RIFA,
   create12Cuotas,
   normalizeOwnerName,
+  generateHexPin,
 } from './mockTickets';
 import { ExtractedReceiptData } from './geminiReceipt';
 
@@ -50,6 +52,7 @@ export function normalizeGeneralStatus(
 ): TicketStatus {
   if (!raw) return hasNombre ? (cuotasPagadas >= MES_ACTUAL_RIFA ? 'Al día' : 'En mora') : 'Disponible';
   const clean = raw.trim().toLowerCase();
+  if (clean === 'librada' || clean === 'librado' || clean === 'exonerada' || clean === 'exonerado') return 'Librada';
   if (clean === 'completada' || clean === 'completado' || cuotasPagadas >= 12) return 'Completada';
   if (clean === 'en revisión' || clean === 'en revision' || clean === 'revision') return 'En revisión';
   if (clean === 'en mora' || clean === 'mora' || clean === 'debe') return 'En mora';
@@ -99,6 +102,7 @@ export async function getTickets(): Promise<{
       const telefono = row[3]?.toString().trim() || undefined;
       const cuotasPagadasParsed = parseInt(row[4]?.toString() || '0', 10);
       const cuotasPagadasCol = isNaN(cuotasPagadasParsed) ? 0 : cuotasPagadasParsed;
+      const isLibrada = /^(librad[ao]|exonerad[ao])$/i.test((row[1] || '').toString().trim());
 
       // Cuotas individuales (Columnas G a R: índice 6 a 17)
       // Priorizar 'En revisión' sobre cuotasPagadas para que la 2da+ cuota en revisión nunca quede oculta
@@ -106,7 +110,9 @@ export async function getTickets(): Promise<{
         const colVal = (row[6 + idx]?.toString() || '').trim().toLowerCase();
         let cEstado: CuotaStatus = 'Pendiente';
         if (colVal.includes('revis') || colVal.includes('comprob')) cEstado = 'En revisión';
-        else if (colVal.includes('pagad') || idx + 1 <= cuotasPagadasCol) cEstado = 'Pagado';
+        else if (colVal.includes('exoner') || colVal.includes('librad')) cEstado = 'Exonerada';
+        else if (colVal.includes('pagad') || (!isLibrada && idx + 1 <= cuotasPagadasCol)) cEstado = 'Pagado';
+        else if (isLibrada) cEstado = 'Exonerada';
 
         return {
           mes: idx + 1,
@@ -117,13 +123,16 @@ export async function getTickets(): Promise<{
       });
 
       const pagadasPorColumnas = cuotas.filter((c) => c.estado === 'Pagado').length;
-      const cuotasPagadas = Math.max(cuotasPagadasCol, pagadasPorColumnas);
+      const cuotasPagadas = isLibrada
+        ? pagadasPorColumnas
+        : Math.max(cuotasPagadasCol, pagadasPorColumnas);
       const rawTotalStr = (row[5]?.toString() || '').replace(/[^\d]/g, '');
       const parsedTotalAbonado = rawTotalStr ? parseInt(rawTotalStr, 10) : 0;
-      const totalAbonado = Math.max(
-        isNaN(parsedTotalAbonado) ? 0 : parsedTotalAbonado,
-        cuotasPagadas * CUOTA_PRECIO
-      );
+      const totalAbonado = isLibrada
+        ? isNaN(parsedTotalAbonado)
+          ? 0
+          : parsedTotalAbonado
+        : Math.max(isNaN(parsedTotalAbonado) ? 0 : parsedTotalAbonado, cuotasPagadas * CUOTA_PRECIO);
       const cuotaEnRevIdx = cuotas.findIndex((c) => c.estado === 'En revisión');
       const cuotaEnRevision = cuotaEnRevIdx >= 0 ? cuotaEnRevIdx + 1 : undefined;
       const estado = cuotaEnRevision
@@ -321,6 +330,12 @@ export async function payCuotaInGoogleSheets(
 
     const row = currentRes.data.values?.[0] || [];
     const estadoActual = row[1]?.toString().trim().toLowerCase() || 'disponible';
+    if (/^(librad[ao]|exonerad[ao])$/i.test(estadoActual)) {
+      return {
+        success: false,
+        message: `La boleta #${paddedNum} ya se encuentra librada (exonerada de pago) y no requiere abonos.`,
+      };
+    }
     const cuotasPagadas = parseInt(row[4]?.toString() || '0', 10) || 0;
     const storedPin = (row[21] || 'A1B2').toString().trim().toUpperCase();
     const cleanPin = pinIngresado ? pinIngresado.trim().toUpperCase() : '';
@@ -512,6 +527,12 @@ export async function payMultipleCuotasInGoogleSheets(
       }
       const row = rows[it.numInt] || [];
       const estadoActual = (row[1] || 'disponible').toString().trim().toLowerCase();
+      if (/^(librad[ao]|exonerad[ao])$/i.test(estadoActual)) {
+        return {
+          success: false,
+          message: `La boleta #${it.paddedNum} ya se encuentra librada (exonerada de pago) y no requiere abonos.`,
+        };
+      }
       const rowName = (row[2] || '').toString().trim();
       const isOccupied = estadoActual !== 'disponible' || Boolean(rowName);
 
@@ -538,6 +559,12 @@ export async function payMultipleCuotasInGoogleSheets(
       const rowIndex = it.numInt + 2;
       const row = rows[it.numInt] || [];
       const estadoActual = (row[1] || 'disponible').toString().trim().toLowerCase();
+      if (/^(librad[ao]|exonerad[ao])$/i.test(estadoActual)) {
+        return {
+          success: false,
+          message: `La boleta #${it.paddedNum} ya se encuentra librada (exonerada de pago) y no requiere abonos.`,
+        };
+      }
       const rowName = (row[2] || '').toString().trim();
       const cuotasPagadas = parseInt((row[4] || '0').toString(), 10) || 0;
       const storedPin = (row[21] || '').toString().trim().toUpperCase();
@@ -810,6 +837,243 @@ export async function setCuotaAdminAction(
   } catch (err) {
     console.error('Error al actualizar cuota en Google Sheets:', err);
     return { success: false, message: 'Error al actualizar cuota en Google Sheets.' };
+  }
+}
+
+/**
+ * Acción administrativa sobre el estado integral de la boleta:
+ * - 'librar': Exonerar de pago (por comisión/cortesía o por ganador de anticipo Cláusula 5)
+ * - 'unlibrar': Revertir el estado Librada a su estado normal según cuotas pagadas
+ * - 'release': Liberar número (borrar titular y dejar Disponible para venta)
+ */
+export async function setTicketAdminStatusAction(
+  numero: string,
+  action: 'librar' | 'unlibrar' | 'release',
+  options?: {
+    librarMode?: 'comision' | 'anticipo';
+    reason?: string;
+    nombre?: string;
+    telefono?: string;
+  }
+): Promise<{
+  success: boolean;
+  message: string;
+  ticket?: Partial<Ticket>;
+}> {
+  const numInt = parseInt(numero, 10);
+  if (isNaN(numInt) || numInt < 0 || numInt > 999) {
+    return { success: false, message: 'Número de boleta inválido.' };
+  }
+  const paddedNum = numInt.toString().padStart(3, '0');
+
+  if (!isGoogleSheetsConfigured()) {
+    const res = setDemoTicketStatusAction(paddedNum, action, options);
+    return { success: res.success, message: res.message, ticket: res.ticket };
+  }
+
+  try {
+    const sheets = getGoogleSheetsClient();
+    const rowIndex = numInt + 2;
+
+    const currentRes = await sheets.spreadsheets.values.get({
+      spreadsheetId: SHEET_ID,
+      range: `'${SHEET_TAB_NAME}'!A${rowIndex}:V${rowIndex}`,
+    });
+
+    const row = currentRes.data.values?.[0] || [];
+
+    if (action === 'librar') {
+      const existingName = (row[2] || '').toString().trim();
+      const finalNombre = (options?.nombre !== undefined ? options.nombre.trim() : existingName) || existingName;
+
+      if (!finalNombre) {
+        return {
+          success: false,
+          message: 'Debes ingresar el nombre del titular antes de librar una boleta disponible.',
+        };
+      }
+
+      const existingTel = (row[3] || '').toString().trim();
+      const finalTelefono = options?.telefono !== undefined ? options.telefono.trim() : existingTel;
+      const prevCuotasPagadas = parseInt((row[4] || '0').toString(), 10) || 0;
+      const prevTotalAbonado = parseInt((row[5] || '').toString().replace(/[^\d]/g, ''), 10) || 0;
+      const storedPin = (row[21] || '').toString().trim().toUpperCase();
+      const finalPin = storedPin || generateHexPin();
+      const mode = options?.librarMode === 'anticipo' ? 'anticipo' : 'comision';
+
+      let newCuotasPagadas = 0;
+      let newTotalAbonado = 0;
+      let monthsRow: string[] = [];
+
+      if (mode === 'anticipo') {
+        // Cláusula 5: se devuelve el dinero consignado a la fecha y queda saldada la boleta
+        newCuotasPagadas = 0;
+        newTotalAbonado = 0;
+        monthsRow = Array(12).fill('Exonerada');
+      } else {
+        // Comisión / referidos / cortesía: conserva lo que realmente se haya pagado antes (normalmente $0) sin inflar caja
+        monthsRow = MESES_NOMBRES.map((_, idx) => {
+          const val = (row[6 + idx] || '').toString().trim().toLowerCase();
+          if (val.includes('pagad')) return 'Pagado';
+          return 'Exonerada';
+        });
+        const paidCount = monthsRow.filter((m) => m === 'Pagado').length;
+        newCuotasPagadas = paidCount > 0 ? paidCount : prevCuotasPagadas < 12 ? prevCuotasPagadas : 0;
+        newTotalAbonado = prevTotalAbonado;
+      }
+
+      const baseLabel = mode === 'anticipo' ? 'Ganador de anticipo (Cláusula 5)' : 'Exonerada de pago';
+      const detail = options?.reason?.trim() ? `${baseLabel} - ${options.reason.trim()}` : baseLabel;
+      const fechaHoy = new Date().toLocaleDateString('es-CO');
+      const prevNotas = (row[20] || '')
+        .toString()
+        .replace(/\s*\|?\s*\[Boleta Librada:[^\]]*\]/gi, '')
+        .trim();
+      const tag = `[Boleta Librada: ${detail} (${fechaHoy})]`;
+      const newNotas = prevNotas ? `${prevNotas} | ${tag}` : tag;
+
+      await sheets.spreadsheets.values.batchUpdate({
+        spreadsheetId: SHEET_ID,
+        requestBody: {
+          valueInputOption: 'USER_ENTERED',
+          data: [
+            {
+              range: `'${SHEET_TAB_NAME}'!A${rowIndex}:R${rowIndex}`,
+              values: [
+                [
+                  paddedNum,
+                  'Librada',
+                  finalNombre,
+                  finalTelefono,
+                  newCuotasPagadas,
+                  newTotalAbonado,
+                  ...monthsRow,
+                ],
+              ],
+            },
+            {
+              range: `'${SHEET_TAB_NAME}'!U${rowIndex}:V${rowIndex}`,
+              values: [[newNotas, finalPin]],
+            },
+          ],
+        },
+      });
+
+      return {
+        success: true,
+        message: `¡Boleta #${paddedNum} marcada como Librada en Google Sheets!`,
+        ticket: {
+          numero: paddedNum,
+          estado: 'Librada',
+          nombre: finalNombre,
+          telefono: finalTelefono,
+          cuotasPagadas: newCuotasPagadas,
+          totalAbonado: newTotalAbonado,
+          claveSeguridad: finalPin,
+          notas: newNotas,
+        },
+      };
+    }
+
+    if (action === 'unlibrar') {
+      const rowName = (row[2] || '').toString().trim();
+      const monthsRestored = MESES_NOMBRES.map((_, idx) => {
+        const val = (row[6 + idx] || '').toString().trim().toLowerCase();
+        if (val.includes('pagad')) return 'Pagado';
+        if (val.includes('revis')) return 'En revisión';
+        return 'Pendiente';
+      });
+      const paidCount = monthsRestored.filter((m) => m === 'Pagado').length;
+      const recalcTotal = paidCount * CUOTA_PRECIO;
+      const cleanNotas = (row[20] || '')
+        .toString()
+        .replace(/\s*\|?\s*\[Boleta Librada:[^\]]*\]/gi, '')
+        .trim();
+
+      let nuevoEstado: TicketStatus = 'En mora';
+      if (!rowName && paidCount === 0) nuevoEstado = 'Disponible';
+      else if (monthsRestored.some((m) => m === 'En revisión')) nuevoEstado = 'En revisión';
+      else if (paidCount >= 12) nuevoEstado = 'Completada';
+      else if (paidCount >= MES_ACTUAL_RIFA) nuevoEstado = 'Al día';
+
+      await sheets.spreadsheets.values.batchUpdate({
+        spreadsheetId: SHEET_ID,
+        requestBody: {
+          valueInputOption: 'USER_ENTERED',
+          data: [
+            {
+              range: `'${SHEET_TAB_NAME}'!B${rowIndex}:R${rowIndex}`,
+              values: [[nuevoEstado, rowName, row[3] || '', paidCount, recalcTotal, ...monthsRestored]],
+            },
+            {
+              range: `'${SHEET_TAB_NAME}'!U${rowIndex}`,
+              values: [[cleanNotas]],
+            },
+          ],
+        },
+      });
+
+      return {
+        success: true,
+        message: `Se revirtió el estado Librada de la boleta #${paddedNum} (ahora: ${nuevoEstado}).`,
+        ticket: {
+          numero: paddedNum,
+          estado: nuevoEstado,
+          cuotasPagadas: paidCount,
+          totalAbonado: recalcTotal,
+        },
+      };
+    }
+
+    // action === 'release' (Liberar número y volverlo Disponible)
+    await sheets.spreadsheets.values.clear({
+      spreadsheetId: SHEET_ID,
+      range: `'${SHEET_TAB_NAME}'!T${rowIndex}`,
+    });
+
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId: SHEET_ID,
+      requestBody: {
+        valueInputOption: 'USER_ENTERED',
+        data: [
+          {
+            range: `'${SHEET_TAB_NAME}'!A${rowIndex}:V${rowIndex}`,
+            values: [
+              [
+                paddedNum,
+                'Disponible',
+                '',
+                '',
+                0,
+                0,
+                ...Array(12).fill('Pendiente'),
+                '',
+                '',
+                '',
+                '',
+              ],
+            ],
+          },
+        ],
+      },
+    });
+
+    return {
+      success: true,
+      message: `La boleta #${paddedNum} fue liberada y quedó Disponible en el tablero.`,
+      ticket: {
+        numero: paddedNum,
+        estado: 'Disponible',
+        cuotasPagadas: 0,
+        totalAbonado: 0,
+      },
+    };
+  } catch (err) {
+    console.error('Error en setTicketAdminStatusAction:', err);
+    return {
+      success: false,
+      message: 'Error al actualizar el estado de la boleta en Google Sheets.',
+    };
   }
 }
 

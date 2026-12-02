@@ -1,4 +1,4 @@
-export type CuotaStatus = 'Pagado' | 'En revisión' | 'Pendiente';
+export type CuotaStatus = 'Pagado' | 'En revisión' | 'Pendiente' | 'Exonerada';
 
 export interface Cuota {
   mes: number; // 1 a 12
@@ -16,7 +16,8 @@ export type TicketStatus =
   | 'Al día'        // Apartada y con las cuotas al día
   | 'En mora'       // Apartada pero debe cuotas atrasadas
   | 'En revisión'   // Tiene un pago de cuota pendiente de verificar por el admin
-  | 'Completada';   // Pagó las 12 cuotas ($1.200.000)
+  | 'Completada'    // Pagó las 12 cuotas ($1.200.000)
+  | 'Librada';      // Exonerada de pago (comisión, cortesía o ganador de anticipo Cláusula 5)
 
 export type PublicStatusFilter = 'Todas' | 'Disponible' | 'Ocupadas';
 
@@ -43,7 +44,8 @@ export interface RaffleStats {
   enMora: number;
   enRevision: number;
   completadas: number;
-  totalRecaudado: number; // Suma en COP de todas las cuotas pagadas
+  libradas: number;
+  totalRecaudado: number; // Suma en COP de todas las cuotas efectivamente pagadas en caja
   porcentajeRecaudado: number;
 }
 

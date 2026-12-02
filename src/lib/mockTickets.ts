@@ -232,6 +232,13 @@ export function payCuotaDemo(
     return { success: false, message: `La boleta #${numero} no existe.` };
   }
 
+  if (t.estado === 'Librada') {
+    return {
+      success: false,
+      message: `La boleta #${numero} ya está librada (exonerada de pago) y no requiere abonos.`,
+    };
+  }
+
   const cleanPin = pinIngresado ? pinIngresado.trim().toUpperCase() : '';
 
   // Si la boleta ya estaba apartada y se paga una cuota posterior, validar clave única hexadecimal
@@ -344,6 +351,108 @@ export function setDemoCuotaAction(
   }
 }
 
+export function setDemoTicketStatusAction(
+  numero: string,
+  action: 'librar' | 'unlibrar' | 'release',
+  options?: {
+    librarMode?: 'comision' | 'anticipo';
+    reason?: string;
+    nombre?: string;
+    telefono?: string;
+  }
+): { success: boolean; message: string; ticket?: Ticket } {
+  const tickets = getDemoTickets();
+  const t = tickets.find((tk) => tk.numero === numero);
+
+  if (!t) return { success: false, message: 'Boleta no encontrada.' };
+
+  if (action === 'librar') {
+    const finalNombre = (options?.nombre?.trim() || t.nombre || '').trim();
+    if (!finalNombre) {
+      return { success: false, message: 'Debes indicar el nombre del titular para librar la boleta.' };
+    }
+    const finalTelefono = options?.telefono !== undefined ? options.telefono.trim() : t.telefono;
+    const mode = options?.librarMode === 'anticipo' ? 'anticipo' : 'comision';
+    const pin = t.claveSeguridad || generateHexPin();
+
+    t.nombre = finalNombre;
+    t.telefono = finalTelefono;
+    t.claveSeguridad = pin;
+    t.estado = 'Librada';
+    t.cuotaEnRevision = undefined;
+
+    if (mode === 'anticipo') {
+      t.cuotasPagadas = 0;
+      t.totalAbonado = 0;
+      t.cuotas = t.cuotas.map((c) => ({ ...c, estado: 'Exonerada' }));
+    } else {
+      t.cuotas = t.cuotas.map((c) => ({
+        ...c,
+        estado: c.estado === 'Pagado' ? 'Pagado' : 'Exonerada',
+      }));
+      t.cuotasPagadas = t.cuotas.filter((c) => c.estado === 'Pagado').length;
+      t.totalAbonado = t.totalAbonado || 0;
+    }
+
+    const baseLabel = mode === 'anticipo' ? 'Ganador de anticipo (Cláusula 5)' : 'Exonerada de pago';
+    const detail = options?.reason?.trim() ? `${baseLabel} - ${options.reason.trim()}` : baseLabel;
+    const cleanPrev = (t.notas || '').replace(/\s*\|?\s*\[Boleta Librada:[^\]]*\]/gi, '').trim();
+    const tag = `[Boleta Librada: ${detail}]`;
+    t.notas = cleanPrev ? `${cleanPrev} | ${tag}` : tag;
+
+    return {
+      success: true,
+      message: `¡Boleta #${numero} marcada como Librada exitosamente!`,
+      ticket: t,
+    };
+  }
+
+  if (action === 'unlibrar') {
+    t.cuotas = t.cuotas.map((c) => ({
+      ...c,
+      estado: c.estado === 'Exonerada' ? 'Pendiente' : c.estado,
+    }));
+    t.cuotasPagadas = t.cuotas.filter((c) => c.estado === 'Pagado').length;
+    t.totalAbonado = t.cuotasPagadas * CUOTA_PRECIO;
+    t.notas = (t.notas || '').replace(/\s*\|?\s*\[Boleta Librada:[^\]]*\]/gi, '').trim() || undefined;
+
+    if (!t.nombre && t.cuotasPagadas === 0) {
+      t.estado = 'Disponible';
+    } else if (t.cuotasPagadas >= 12) {
+      t.estado = 'Completada';
+    } else if (t.cuotasPagadas >= MES_ACTUAL_RIFA) {
+      t.estado = 'Al día';
+    } else {
+      t.estado = 'En mora';
+    }
+
+    return {
+      success: true,
+      message: `Se revirtió el estado Librada de la boleta #${numero}.`,
+      ticket: t,
+    };
+  }
+
+  // release: liberar número a Disponible
+  t.estado = 'Disponible';
+  t.nombre = undefined;
+  t.telefono = undefined;
+  t.claveSeguridad = undefined;
+  t.cuotasPagadas = 0;
+  t.totalAbonado = 0;
+  t.cuotaEnRevision = undefined;
+  t.comprobanteUrl = undefined;
+  t.referencia = undefined;
+  t.notas = undefined;
+  t.cuotas = create12Cuotas(0);
+
+  return {
+    success: true,
+    message: `La boleta #${numero} fue liberada y ahora está Disponible.`,
+    ticket: t,
+  };
+}
+
 export function calculateStats(tickets: Ticket[]): RaffleStats {
   const total = tickets.length;
   let disponibles = 0;
@@ -351,6 +460,7 @@ export function calculateStats(tickets: Ticket[]): RaffleStats {
   let enMora = 0;
   let enRevision = 0;
   let completadas = 0;
+  let libradas = 0;
   let totalRecaudado = 0;
 
   for (const t of tickets) {
@@ -359,6 +469,7 @@ export function calculateStats(tickets: Ticket[]): RaffleStats {
     else if (t.estado === 'En mora') enMora++;
     else if (t.estado === 'En revisión') enRevision++;
     else if (t.estado === 'Completada') completadas++;
+    else if (t.estado === 'Librada') libradas++;
 
     totalRecaudado += t.totalAbonado || 0;
   }
@@ -373,6 +484,7 @@ export function calculateStats(tickets: Ticket[]): RaffleStats {
     enMora,
     enRevision,
     completadas,
+    libradas,
     totalRecaudado,
     porcentajeRecaudado,
   };

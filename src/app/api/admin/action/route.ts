@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { setCuotaAdminAction } from '@/lib/googleSheets';
+import { setCuotaAdminAction, setTicketAdminStatusAction } from '@/lib/googleSheets';
 
 export async function POST(request: Request) {
   const cookieStore = await cookies();
@@ -16,7 +16,7 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const { numero, mes, action, reason } = body;
+    const { numero, mes, action, reason, librarMode, nombre, telefono } = body;
 
     if (!numero) {
       return NextResponse.json(
@@ -25,9 +25,27 @@ export async function POST(request: Request) {
       );
     }
 
+    if (action === 'librar' || action === 'unlibrar' || action === 'release') {
+      const statusResult = await setTicketAdminStatusAction(numero, action, {
+        librarMode,
+        reason,
+        nombre,
+        telefono,
+      });
+
+      if (!statusResult.success) {
+        return NextResponse.json(
+          { success: false, message: statusResult.message },
+          { status: 400 }
+        );
+      }
+
+      return NextResponse.json(statusResult);
+    }
+
     if (action !== 'approve' && action !== 'reject') {
       return NextResponse.json(
-        { success: false, message: 'Acción no válida. Debe ser "approve" o "reject".' },
+        { success: false, message: 'Acción no válida.' },
         { status: 400 }
       );
     }

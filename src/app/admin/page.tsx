@@ -24,10 +24,13 @@ import {
   Key,
   MapPin,
   FileText,
+  Award,
+  RotateCcw,
 } from 'lucide-react';
 import Link from 'next/link';
 import { ReceiptZoomModal } from '@/components/ReceiptZoomModal';
 import { ApprovalWhatsAppModal } from '@/components/ApprovalWhatsAppModal';
+import { LibrarBoletaModal, AdminStatusModalIntent } from '@/components/LibrarBoletaModal';
 import { getWhatsAppUrl, buildOverdueWhatsAppMessage } from '@/lib/whatsappMessages';
 
 export default function AdminPage() {
@@ -46,15 +49,22 @@ export default function AdminPage() {
     enMora: 0,
     enRevision: 0,
     completadas: 0,
+    libradas: 0,
     totalRecaudado: 0,
     porcentajeRecaudado: 0,
   });
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [activeTab, setActiveTab] = useState<'En revisión' | 'En mora' | 'Al día' | 'Completada' | 'Todas'>('En revisión');
+  const [activeTab, setActiveTab] = useState<
+    'En revisión' | 'En mora' | 'Al día' | 'Completada' | 'Librada' | 'Todas'
+  >('En revisión');
   const [searchQuery, setSearchQuery] = useState('');
 
   const [previewTicket, setPreviewTicket] = useState<{ ticket: Ticket; mes: number } | null>(null);
+  const [statusModalData, setStatusModalData] = useState<{
+    ticket: Ticket;
+    intent: AdminStatusModalIntent;
+  } | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [approvalSuccessData, setApprovalSuccessData] = useState<{
@@ -217,6 +227,57 @@ export default function AdminPage() {
       });
     } catch (err) {
       showToast('Error al aprobar el grupo de boletas.', 'error');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleTicketStatusAction = async (payload: {
+    numero: string;
+    action: AdminStatusModalIntent;
+    librarMode?: 'comision' | 'anticipo';
+    reason?: string;
+    nombre?: string;
+    telefono?: string;
+  }) => {
+    setActionLoading(`status-${payload.numero}`);
+    try {
+      const res = await fetch('/api/admin/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-auth': 'authenticated_v2' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        showToast(data.message || 'Estado actualizado correctamente.', 'success');
+        const prevTicket = statusModalData?.ticket;
+        setStatusModalData(null);
+        fetchAdminTickets(true);
+
+        if (payload.action === 'librar') {
+          const updatedTicket: Ticket = {
+            numero: payload.numero,
+            estado: 'Librada',
+            nombre: data.ticket?.nombre || payload.nombre || prevTicket?.nombre || '',
+            telefono: data.ticket?.telefono ?? payload.telefono ?? prevTicket?.telefono ?? '',
+            claveSeguridad: data.ticket?.claveSeguridad || prevTicket?.claveSeguridad || 'N/A',
+            cuotasPagadas: data.ticket?.cuotasPagadas ?? 0,
+            totalAbonado: data.ticket?.totalAbonado ?? 0,
+            notas: data.ticket?.notas || prevTicket?.notas,
+            cuotas: prevTicket?.cuotas || [],
+          };
+          setApprovalSuccessData({
+            ticket: updatedTicket,
+            mes: 1,
+            nombreMes: MESES_NOMBRES[0],
+          });
+        }
+      } else {
+        showToast(data.message || 'No se pudo actualizar la boleta.', 'error');
+      }
+    } catch (err) {
+      showToast('Error de red al actualizar el estado de la boleta.', 'error');
     } finally {
       setActionLoading(null);
     }
@@ -405,7 +466,7 @@ export default function AdminPage() {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-5">
         {/* KPIs */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           <div
             onClick={() => setActiveTab('En revisión')}
             className={`rounded-2xl p-4 border bg-white transition-all cursor-pointer ${
@@ -465,8 +526,23 @@ export default function AdminPage() {
           </div>
 
           <div
+            onClick={() => setActiveTab('Librada')}
+            className={`rounded-2xl p-4 border bg-white transition-all cursor-pointer ${
+              activeTab === 'Librada'
+                ? 'border-2 border-indigo-600 shadow-xs'
+                : 'border-slate-200 hover:border-slate-300'
+            }`}
+          >
+            <span className="text-xs font-semibold text-slate-500 block">Libradas</span>
+            <div className="mt-1.5 flex items-baseline gap-2">
+              <span className="font-mono text-2xl sm:text-3xl font-extrabold text-indigo-700">{stats.libradas}</span>
+              <span className="text-xs text-slate-500">exoneradas</span>
+            </div>
+          </div>
+
+          <div
             onClick={() => setActiveTab('Todas')}
-            className="rounded-2xl bg-white border border-slate-200 p-4 hover:border-slate-300 transition-colors cursor-pointer col-span-2 sm:col-span-1"
+            className="rounded-2xl bg-white border border-slate-200 p-4 hover:border-slate-300 transition-colors cursor-pointer"
           >
             <span className="text-xs font-semibold text-slate-500 block">Total recaudado</span>
             <div className="mt-1.5">
@@ -529,6 +605,18 @@ export default function AdminPage() {
             </button>
 
             <button
+              onClick={() => setActiveTab('Librada')}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                activeTab === 'Librada'
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200/70'
+              }`}
+            >
+              <Award className="h-3.5 w-3.5" />
+              <span>Libradas ({stats.libradas})</span>
+            </button>
+
+            <button
               onClick={() => setActiveTab('Todas')}
               className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                 activeTab === 'Todas'
@@ -577,6 +665,8 @@ export default function AdminPage() {
                       ? 'border-2 border-[#124ec7]'
                       : ticket.estado === 'En mora'
                       ? 'border-amber-200'
+                      : ticket.estado === 'Librada'
+                      ? 'border-indigo-200'
                       : 'border-slate-200'
                   }`}
                 >
@@ -586,9 +676,15 @@ export default function AdminPage() {
                         <span className="font-mono text-2xl font-extrabold text-slate-900">
                           #{ticket.numero}
                         </span>
-                        <span className="text-xs font-mono font-bold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-md border border-emerald-200">
-                          {ticket.cuotasPagadas}/12 (${(ticket.totalAbonado ?? ticket.cuotasPagadas * 100000).toLocaleString('es-CO')})
-                        </span>
+                        {ticket.estado === 'Librada' ? (
+                          <span className="text-xs font-mono font-bold text-indigo-800 bg-indigo-50 px-2.5 py-0.5 rounded-md border border-indigo-200">
+                            Exonerada (${(ticket.totalAbonado || 0).toLocaleString('es-CO')})
+                          </span>
+                        ) : (
+                          <span className="text-xs font-mono font-bold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-md border border-emerald-200">
+                            {ticket.cuotasPagadas}/12 (${(ticket.totalAbonado ?? ticket.cuotasPagadas * 100000).toLocaleString('es-CO')})
+                          </span>
+                        )}
                       </div>
 
                       <span
@@ -599,6 +695,8 @@ export default function AdminPage() {
                             ? 'bg-amber-50 text-amber-800 border-amber-200'
                             : ticket.estado === 'Completada'
                             ? 'bg-amber-100 text-amber-950 border-amber-300'
+                            : ticket.estado === 'Librada'
+                            ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
                             : ticket.estado === 'Disponible'
                             ? 'bg-slate-100 text-slate-600 border-slate-200'
                             : 'bg-emerald-50 text-emerald-800 border-emerald-200'
@@ -812,9 +910,48 @@ export default function AdminPage() {
                           <span>Ver / Copiar PIN y comprobante final</span>
                         </button>
                       </div>
+                    ) : ticket.estado === 'Librada' ? (
+                      <div className="space-y-2">
+                        <div className="text-center text-xs text-indigo-800 font-bold py-0.5 flex items-center justify-center gap-1.5">
+                          <Award className="h-4 w-4 text-indigo-600" />
+                          <span>Boleta Librada (Exonerada de pago)</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setApprovalSuccessData({
+                              ticket,
+                              mes: 1,
+                              nombreMes: MESES_NOMBRES[0],
+                            });
+                          }}
+                          className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 py-2 px-3 text-xs font-semibold text-indigo-900 transition-colors cursor-pointer"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5 text-indigo-600" />
+                          <span>Ver / Enviar PIN y constancia</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setStatusModalData({ ticket, intent: 'unlibrar' })}
+                          className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 py-1.5 px-3 text-[11px] font-semibold text-slate-600 transition-colors cursor-pointer"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>Revertir estado Librada</span>
+                        </button>
+                      </div>
                     ) : ticket.estado === 'Disponible' ? (
-                      <div className="text-center text-xs text-slate-500 py-1">
-                        Boleta libre para apartar
+                      <div className="space-y-2">
+                        <div className="text-center text-xs text-slate-500 py-0.5">
+                          Boleta libre para apartar
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setStatusModalData({ ticket, intent: 'librar' })}
+                          className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-indigo-50/80 hover:bg-indigo-100 border border-indigo-200 py-2 px-3 text-xs font-semibold text-indigo-800 transition-colors cursor-pointer"
+                        >
+                          <Award className="h-3.5 w-3.5 text-indigo-600" />
+                          <span>Asignar y Librar boleta</span>
+                        </button>
                       </div>
                     ) : (
                       <div className="space-y-1.5">
@@ -855,6 +992,30 @@ export default function AdminPage() {
                         >
                           <MessageCircle className="h-3.5 w-3.5" />
                           <span>Ver / Enviar PIN y notificación</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {ticket.estado !== 'Librada' && ticket.estado !== 'Disponible' && (
+                      <div className="pt-1.5 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setStatusModalData({ ticket, intent: 'librar' })}
+                          className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-indigo-50/80 hover:bg-indigo-100 border border-indigo-200 py-1.5 px-2.5 text-[11px] font-semibold text-indigo-800 transition-colors cursor-pointer"
+                          title="Exonerar esta boleta del pago de cuotas sin inflar el recaudo"
+                        >
+                          <Award className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+                          <span>Librar boleta</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setStatusModalData({ ticket, intent: 'release' })}
+                          className="flex items-center justify-center gap-1 rounded-xl bg-slate-50 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 border border-slate-200 py-1.5 px-2.5 text-[11px] font-semibold text-slate-600 transition-colors cursor-pointer"
+                          title="Quitar titular y volver a poner el número Disponible"
+                        >
+                          <RotateCcw className="h-3 w-3 shrink-0" />
+                          <span>Liberar #</span>
                         </button>
                       </div>
                     )}
@@ -925,6 +1086,15 @@ export default function AdminPage() {
         ticket={approvalSuccessData?.ticket || null}
         mes={approvalSuccessData?.mes || 1}
         nombreMes={approvalSuccessData?.nombreMes || ''}
+      />
+
+      <LibrarBoletaModal
+        isOpen={Boolean(statusModalData)}
+        intent={statusModalData?.intent || 'librar'}
+        ticket={statusModalData?.ticket || null}
+        isSubmitting={Boolean(statusModalData && actionLoading === `status-${statusModalData.ticket.numero}`)}
+        onClose={() => setStatusModalData(null)}
+        onConfirm={handleTicketStatusAction}
       />
     </main>
   );

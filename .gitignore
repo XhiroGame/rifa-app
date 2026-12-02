@@ -47,3 +47,6 @@ next-env.d.ts
 
 .vercel
 .env*
+
+Informe_Ejecutivo_*.pdf
+Propuesta_Comercial_*.pdf
